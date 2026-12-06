@@ -7,10 +7,49 @@ from pathlib import Path
 import boto3
 
 
+"""
+IAM Access Key Governance Classification (Service Accounts)
+===========================================================
+
+Evaluates programmatic IAM access keys (users without console passwords) against a
+90-day inactivity/rotation threshold and assigns each key to one of four buckets:
+
+- Bucket 1 (`bucket_1_stale_inactive_delete`):
+    - Status: Inactive (`active == false`)
+    - Age: > 90 days since last use (or since creation/last rotation if never used)
+    - Action: **Recommend Delete** — Key is already disabled and stale; safe to remove permanently.
+
+- Bucket 2 (`bucket_2_stale_active_review`):
+    - Status: Active (`active == true`)
+    - Age: > 90 days since last use (or since creation/last rotation if never used)
+    - Action: **Recommend Review & Deactivate** — Key is still enabled but unused; requires owner
+      review/approval before deactivating (`Status='Inactive'`).
+
+- Bucket 3 (`bucket_3_active_current_use_role`):
+    - Status: Active (`active == true`)
+    - Age: <= 90 days since last use or rotation
+    - Action: **Leave As-Is / Recommend IAM Role** — Key is actively used; leave untouched and
+      recommend migrating the workload to IAM Roles / OIDC federation.
+
+- Bucket 4 (`bucket_4_recently_inactive_monitor`):
+    - Status: Inactive (`active == false`)
+    - Age: <= 90 days since last use or rotation
+    - Action: **Leave As-Is (Monitor)** — Recently disabled key; retain during the 90-day
+      rollback window before moving to Bucket 1 for deletion.
+"""
+
+# Bucket 1: Inactive (`false`) + > 90 days since last use/rotation -> Recommend Delete
 BUCKET_1_DELETE = "bucket_1_stale_inactive_delete"
+
+# Bucket 2: Active (`true`) + > 90 days since last use/rotation -> Recommend Review / Deactivate
 BUCKET_2_DEACTIVATE = "bucket_2_stale_active_review"
+
+# Bucket 3: Active (`true`) + <= 90 days since last use/rotation -> Leave As-Is & Recommend IAM Role
 BUCKET_3_ACTIVE_ROLE = "bucket_3_active_current_use_role"
+
+# Bucket 4: Inactive (`false`) + <= 90 days since last use/rotation -> Leave As-Is (Monitor / Rollback Buffer)
 BUCKET_4_RECENT_INACTIVE = "bucket_4_recently_inactive_monitor"
+
 
 
 def parse_iso_date(date_str: str) -> datetime | None:
