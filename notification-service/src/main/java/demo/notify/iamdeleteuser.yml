@@ -1,0 +1,59 @@
+name: Phase 2 - IAM User Backup & Delete
+
+on:
+  workflow_dispatch:
+    inputs:
+      approval_csv_path:
+        description: "Path to PR-approved user_approval.csv"
+        required: true
+        default: "user_approval.csv"
+
+jobs:
+  # JOB 1: Capture Backup First & Upload Artifact
+  backup-approved-users:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Generate Full JSON Backup for Approved Users
+        run: |
+          python scripts/backup_users.py \
+            --approval-csv "${{ inputs.approval_csv_path }}" \
+            --output-json "user_backup_${{ github.run_id }}.json"
+
+      - name: Upload Backup Artifact (Must Succeed Before Delete)
+        uses: actions/upload-artifact@v4
+        with:
+          name: iam-user-backup-${{ github.run_id }}
+          path: user_backup_${{ github.run_id }}.json
+          if-no-files-found: error # Fails pipeline immediately if backup wasn't created
+
+  # JOB 2: Runs ONLY if Job 1 succeeded (and optional Environment Approval)
+  delete-approved-users:
+    needs: backup-approved-users
+    runs-on: ubuntu-latest
+    environment: prod-iam-cleanup # Optional: adds a manual "Approve" button right in the run
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Verify Backup Artifact Exists
+        uses: actions/download-artifact@v4
+        with:
+          name: iam-user-backup-${{ github.run_id }}
+
+      - name: Delete Approved IAM Users
+        run: |
+          python scripts/delete_users.py \
+            --backup-json "user_backup_${{ github.run_id }}.json"
