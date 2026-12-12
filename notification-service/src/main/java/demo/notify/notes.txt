@@ -1,0 +1,7 @@
+policies only
+---------------
+python create_split_policies.py
+Create and attach each to its matching role:
+python create_split_policies.py \
+  --read-role github-iam-audit-role \
+  --delete-role github-iam-delete-role
