@@ -1,0 +1,61 @@
+{
+  "metadata": {
+    "run_id": "20261211-191000",
+    "aws_account_id": "123456789012",
+    "generated_at_utc": "2026-12-12T00:10:00Z",
+    "user_count": 1
+  },
+  "users": [
+    {
+      "username": "svc-legacy-app",
+      "user_arn": "arn:aws:iam::123456789012:user/svc-legacy-app",
+      "create_date": "2022-04-10T14:22:10+00:00",
+      "tags": [
+        {
+          "Key": "Environment",
+          "Value": "prod"
+        },
+        {
+          "Key": "Owner",
+          "Value": "payments-team"
+        }
+      ],
+      "safety_checks": {
+        "has_login_profile": false,
+        "remaining_access_keys": [],
+        "mfa_devices": [],
+        "signing_certificates": [],
+        "ssh_public_keys": [],
+        "service_specific_credentials": [],
+        "safe_to_delete": true
+      },
+      "permissions_backup": {
+        "permissions_boundary_arn": null,
+        "groups": [
+          "readonly-s3-group"
+        ],
+        "attached_managed_policies": [
+          {
+            "policy_name": "AmazonS3ReadOnlyAccess",
+            "policy_arn": "arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess"
+          }
+        ],
+        "inline_policies": [
+          {
+            "policy_name": "custom-sqs-publish",
+            "policy_document": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "sqs:SendMessage",
+                  "Resource": "arn:aws:sqs:us-east-1:123456789012:orders-queue"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
