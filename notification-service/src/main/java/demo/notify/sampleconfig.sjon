@@ -1,0 +1,23 @@
+# 1. Your existing SSO login profile (the one you already use with `aws sso login`)
+[profile my-sso]
+sso_session = my-org-sso
+sso_account_id = 123456789012
+sso_role_name = AdministratorAccess
+region = us-east-1
+
+[sso-session my-org-sso]
+sso_start_url = https://awsapps.com
+sso_region = us-east-1
+sso_registration_scopes = sso:account:access
+
+# 2. Local ReadOnly test profile (chains from your SSO profile above)
+[profile test-readonly]
+role_arn = arn:aws:iam::123456789012:role/LocalTestReadOnlyRole
+source_profile = my-sso
+region = us-east-1
+
+# 3. Local Cleanup test profile (chains from your SSO profile above)
+[profile test-cleanup]
+role_arn = arn:aws:iam::123456789012:role/LocalTestCleanupRole
+source_profile = my-sso
+region = us-east-1
