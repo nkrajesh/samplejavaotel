@@ -1,0 +1,80 @@
+import json
+from pathlib import Path
+from unittest.mock import patch
+import boto3
+from moto import mock_aws
+import pytest
+
+from iac import provision_iam
+
+
+@pytest.fixture
+def aws_credentials(monkeypatch):
+  monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
+  monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
+  monkeypatch.setenv("AWS_SECURITY_TOKEN", "testing")
+  monkeypatch.setenv("AWS_SESSION_TOKEN", "testing")
+  monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+
+
+def test_checked_in_json_files_are_valid():
+  """Verify all JSON policy and trust files in iac/ parse cleanly and have required IAM keys."""
+  iac_dir = Path(provision_iam.__file__).resolve().parent
+  json_files = list(iac_dir.rglob("*.json"))
+  assert len(json_files) >= 4, "Expected policy and trust JSON files in iac/"
+
+  for file_path in json_files:
+    data = json.loads(file_path.read_text(encoding="utf-8"))
+    assert data.get("Version") == "2012-10-17", f"Missing Version in {file_path}"
+    assert (
+        "Statement" in data and len(data["Statement"]) > 0
+    ), f"Empty Statement in {file_path}"
+
+
+@mock_aws
+def test_provision_iam_prod_mode_excludes_local_test_roles(aws_credentials):
+  """Verify running without --include-local-test-roles creates only CI roles and policies."""
+  with patch("sys.argv", ["provision_iam.py"]):
+    provision_iam.main()
+
+  iam = boto3.client("iam")
+  roles = {r["RoleName"] for r in iam.list_roles()["Roles"]}
+
+  assert "ReadOnlyRole" in roles
+  assert "CleanupRole" in roles
+  assert "LocalTestReadOnlyRole" not in roles
+  assert "LocalTestCleanupRole" not in roles
+
+  # Verify ReadOnlyPolicy is attached to ReadOnlyRole
+  attached = iam.list_attached_role_policies(RoleName="ReadOnlyRole")[
+      "AttachedPolicies"
+  ]
+  assert any(p["PolicyName"] == "ReadOnlyPolicy" for p in attached)
+
+
+@mock_aws
+def test_provision_iam_nonprod_mode_and_idempotency(aws_credentials):
+  """Verify --include-local-test-roles creates all 4 roles and re-running updates cleanly."""
+  with patch(
+      "sys.argv", ["provision_iam.py", "--include-local-test-roles"]
+  ):
+    # Run twice to verify idempotency (policy versioning + trust policy updates)
+    provision_iam.main()
+    provision_iam.main()
+
+  iam = boto3.client("iam")
+  roles = {r["RoleName"] for r in iam.list_roles()["Roles"]}
+
+  assert {
+      "ReadOnlyRole",
+      "CleanupRole",
+      "LocalTestReadOnlyRole",
+      "LocalTestCleanupRole",
+  }.issubset(roles)
+
+  # Verify policy version incremented cleanly on second run without failing
+  account_id = boto3.client("sts").get_caller_identity()["Account"]
+  versions = iam.list_policy_versions(
+      PolicyArn=f"arn:aws:iam::{account_id}:policy/ReadOnlyPolicy"
+  )["Versions"]
+  assert len(versions) == 2
