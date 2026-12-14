@@ -13,6 +13,17 @@ def load_json(relative_path: str) -> str:
   data = json.loads(file_path.read_text(encoding="utf-8"))
   return json.dumps(data)
 
+def load_json(relative_path: str, account_id: str) -> str:
+  file_path = BASE_DIR / relative_path
+  raw_text = file_path.read_text(encoding="utf-8")
+
+  # Swap placeholder with the active 12-digit AWS Account ID
+  rendered_text = raw_text.replace("${ACCOUNT_ID}", account_id)
+
+  # Validate that the final JSON is syntactically valid before calling AWS
+  data = json.loads(rendered_text)
+  return json.dumps(data)
+
 
 def upsert_managed_policy(
     iam_client, account_id: str, policy_name: str, policy_doc: str
@@ -90,6 +101,12 @@ def main() -> None:
   cleanup_policy_doc = load_json("policies/cleanup_policy.json")
   gh_readonly_trust = load_json("trust/github_readonly_trust.json")
   gh_cleanup_trust = load_json("trust/github_cleanup_trust.json")
+
+  readonly_policy_doc = load_json("policies/readonly_policy.json", account_id)
+cleanup_policy_doc = load_json("policies/cleanup_policy.json", account_id)
+gh_readonly_trust = load_json("trust/github_readonly_trust.json", account_id)
+gh_cleanup_trust = load_json("trust/github_cleanup_trust.json", account_id)
+
 
   # 2. Create/Update Customer Managed Policies
   readonly_arn = upsert_managed_policy(
