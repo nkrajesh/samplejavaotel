@@ -104,3 +104,34 @@ def test_account_id_placeholder_is_replaced(aws_credentials):
   assert "${ACCOUNT_ID}" not in policy_str
   assert f"arn:aws:iam::{account_id}:user/*" in policy_str
 
+@mock_aws
+def test_tags_applied_to_roles_and_policies(aws_credentials):
+  """Verify DEFAULT_TAGS are applied to both IAM roles and managed policies."""
+  with patch("sys.argv", ["provision_iam.py", "--include-local-test-roles"]):
+    provision_iam.main()
+
+  iam = boto3.client("iam")
+  account_id = boto3.client("sts").get_caller_identity()["Account"]
+  expected_tags = {t["Key"]: t["Value"] for t in provision_iam.DEFAULT_TAGS}
+
+  # 1. Verify tags on roles
+  for role_name in [
+      "ReadOnlyRole",
+      "CleanupRole",
+      "LocalTestReadOnlyRole",
+      "LocalTestCleanupRole",
+  ]:
+    actual_role_tags = {
+        t["Key"]: t["Value"]
+        for t in iam.list_role_tags(RoleName=role_name)["Tags"]
+    }
+    assert expected_tags.items() <= actual_role_tags.items()
+
+  # 2. Verify tags on managed policies
+  for policy_name in ["ReadOnlyPolicy", "CleanupPolicy"]:
+    policy_arn = f"arn:aws:iam::{account_id}:policy/{policy_name}"
+    actual_policy_tags = {
+        t["Key"]: t["Value"]
+        for t in iam.list_policy_tags(PolicyArn=policy_arn)["Tags"]
+    }
+    assert expected_tags.items() <= actual_policy_tags.items()
