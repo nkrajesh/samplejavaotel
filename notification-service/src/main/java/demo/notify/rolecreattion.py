@@ -6,6 +6,12 @@ from botocore.exceptions import ClientError
 
 BASE_DIR = Path(__file__).resolve().parent
 
+DEFAULT_TAGS = [
+    {"Key": "Project", "Value": "iam-key-governance"},
+    {"Key": "ManagedBy", "Value": "python-iac"},
+    {"Key": "Owner", "Value": "platform-security"},
+]
+
 
 def load_json(relative_path: str) -> str:
   file_path = BASE_DIR / relative_path
@@ -26,16 +32,21 @@ def load_json(relative_path: str, account_id: str) -> str:
 
 
 def upsert_managed_policy(
-    iam_client, account_id: str, policy_name: str, policy_doc: str
+    iam_client,
+    account_id: str,
+    policy_name: str,
+    policy_doc: str,
+    tags: list[dict],
 ) -> str:
   policy_arn = f"arn:aws:iam::{account_id}:policy/{policy_name}"
   try:
-    iam_client.create_policy(PolicyName=policy_name, PolicyDocument=policy_doc)
+    iam_client.create_policy(
+        PolicyName=policy_name, PolicyDocument=policy_doc, Tags=tags
+    )
     print(f"Created managed policy: {policy_name}")
   except ClientError as exc:
     if exc.response["Error"]["Code"] != "EntityAlreadyExists":
       raise
-    # AWS allows max 5 versions per managed policy; prune oldest non-default if needed
     versions = iam_client.list_policy_versions(PolicyArn=policy_arn)["Versions"]
     non_default = [v for v in versions if not v["IsDefaultVersion"]]
     if len(versions) >= 5 and non_default:
@@ -47,17 +58,22 @@ def upsert_managed_policy(
     iam_client.create_policy_version(
         PolicyArn=policy_arn, PolicyDocument=policy_doc, SetAsDefault=True
     )
-    print(f"Updated managed policy: {policy_name}")
+    iam_client.tag_policy(PolicyArn=policy_arn, Tags=tags)
+    print(f"Updated managed policy & tags: {policy_name}")
 
   return policy_arn
 
 
 def upsert_role(
-    iam_client, role_name: str, trust_doc: str, managed_policy_arn: str
+    iam_client,
+    role_name: str,
+    trust_doc: str,
+    managed_policy_arn: str,
+    tags: list[dict],
 ) -> None:
   try:
     iam_client.create_role(
-        RoleName=role_name, AssumeRolePolicyDocument=trust_doc
+        RoleName=role_name, AssumeRolePolicyDocument=trust_doc, Tags=tags
     )
     print(f"Created role: {role_name}")
   except ClientError as exc:
@@ -66,12 +82,14 @@ def upsert_role(
     iam_client.update_assume_role_policy(
         RoleName=role_name, PolicyDocument=trust_doc
     )
-    print(f"Updated trust policy for role: {role_name}")
+    iam_client.tag_role(RoleName=role_name, Tags=tags)
+    print(f"Updated trust policy & tags for role: {role_name}")
 
   iam_client.attach_role_policy(
       RoleName=role_name, PolicyArn=managed_policy_arn
   )
   print(f"Attached {managed_policy_arn} -> {role_name}")
+
 
 
 def main() -> None:
