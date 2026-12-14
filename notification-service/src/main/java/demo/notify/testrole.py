@@ -78,3 +78,29 @@ def test_provision_iam_nonprod_mode_and_idempotency(aws_credentials):
       PolicyArn=f"arn:aws:iam::{account_id}:policy/ReadOnlyPolicy"
   )["Versions"]
   assert len(versions) == 2
+
+@mock_aws
+def test_account_id_placeholder_is_replaced(aws_credentials):
+  """Verify ${ACCOUNT_ID} placeholders are replaced with the 12-digit account ID in AWS."""
+  with patch("sys.argv", ["provision_iam.py"]):
+    provision_iam.main()
+
+  iam = boto3.client("iam")
+  account_id = boto3.client("sts").get_caller_identity()["Account"]
+
+  # 1. Check Trust Policy on ReadOnlyRole
+  role = iam.get_role(RoleName="ReadOnlyRole")["Role"]
+  trust_str = json.dumps(role["AssumeRolePolicyDocument"])
+  assert "${ACCOUNT_ID}" not in trust_str
+  assert account_id in trust_str
+
+  # 2. Check Default Policy Document on CleanupPolicy
+  policy_arn = f"arn:aws:iam::{account_id}:policy/CleanupPolicy"
+  policy_meta = iam.get_policy(PolicyArn=policy_arn)["Policy"]
+  version_doc = iam.get_policy_version(
+      PolicyArn=policy_arn, VersionId=policy_meta["DefaultVersionId"]
+  )["PolicyVersion"]["Document"]
+  policy_str = json.dumps(version_doc)
+  assert "${ACCOUNT_ID}" not in policy_str
+  assert f"arn:aws:iam::{account_id}:user/*" in policy_str
+
